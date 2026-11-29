@@ -1,8 +1,7 @@
 {
   "navigation": {
     "links": [
-      { "label": "Library", "to": "/library" },
-      { "label": "My Journey", "to": "/journey" }
+      { "label": "Chat", "to": "/chat" }
     ]
   },
   "home": {
@@ -16,19 +15,13 @@
       },
       {
         "icon": "book",
-        "title": "Scripture Library",
-        "description": "Browse our comprehensive collection of spiritual texts and ancient wisdom.",
-        "to": "/library"
-      },
-      {
-        "icon": "compass",
-        "title": "My Journey",
-        "description": "Track your spiritual growth and revisit your most meaningful insights.",
-        "to": "/journey"
+        "title": "Scripture Chat",
+        "description": "Chat with wisdom from sacred texts and switch scriptures from the sidebar.",
+        "to": "/chat"
       }
     ],
     "footerColumns": [
-      { "title": "Product", "links": ["Wisdom Guide", "Library", "My Journey"] },
+      { "title": "Product", "links": ["Wisdom Guide", "Chat"] },
       { "title": "Resources", "links": ["Blog", "Guides", "FAQ"] },
       { "title": "Community", "links": ["Discord", "Forum", "Events"] },
       { "title": "Legal", "links": ["Privacy", "Terms", "Contact"] }

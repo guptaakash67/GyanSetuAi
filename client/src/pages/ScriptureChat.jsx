@@ -1,46 +1,250 @@
 import { useState, useRef, useEffect } from "react";
-import { useParams, useNavigate } from "react-router-dom";
-import BackBar from "../components/BackBar";
-import { BookOpenIcon, ArrowLeftIcon, SparklesIcon } from "../components/Icons";
+import { useParams, useNavigate, useSearchParams } from "react-router-dom";
+import {
+  BookOpenIcon,
+  SparklesIcon,
+  MenuIcon,
+  SettingsIcon,
+  LogOutIcon,
+  CopyIcon,
+  RetryIcon,
+} from "../components/Icons";
 import { api, libraryApi } from "../lib/api";
 import { useFetch } from "../hooks/useFetch";
+import { useAuth } from "../context/AuthContext";
 
 import scriptureInfo from "../data/scripture-info.json";
 
-const SUGGESTED_QUESTIONS = [
-  "What is the central teaching of this text?",
-  "How can I apply this wisdom in daily life?",
-  "What does this teach about finding peace?",
-];
+const CHAT_SETTINGS_KEY = "gyansetu.chat.settings";
+const CHAT_HISTORY_KEY = "gyansetu.chat.history";
+const CHAT_HISTORY_LIMIT = 20;
+const DEFAULT_CHAT_SETTINGS = {
+  appearance: "light",
+  sendOnEnter: true,
+  showSources: true,
+};
+
+function createChatId() {
+  return globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+function readChatHistory(storageKey) {
+  try {
+    const stored = JSON.parse(localStorage.getItem(storageKey) || "[]");
+    if (!Array.isArray(stored)) return [];
+    return stored.filter(
+      (chat) =>
+        chat &&
+        typeof chat.id === "string" &&
+        typeof chat.traditionSlug === "string" &&
+        Array.isArray(chat.messages) &&
+        chat.messages.every(
+          (message) =>
+            message &&
+            (message.role === "user" || message.role === "assistant") &&
+            typeof message.content === "string" &&
+            (typeof message.id === "string" || typeof message.id === "number")
+        )
+    );
+  } catch (error) {
+    console.error("Could not read saved chat history.", error);
+    return [];
+  }
+}
+
+function getChatPath(traditionSlug, textId) {
+  return `/chat/${traditionSlug}${textId ? `/${textId}` : ""}`;
+}
+
+function groupChatHistory(chats) {
+  const groups = [
+    { title: "Today", chats: [] },
+    { title: "Previous 7 days", chats: [] },
+    { title: "Earlier", chats: [] },
+  ];
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+
+  chats.forEach((chat) => {
+    const date = new Date(chat.updatedAt);
+    const chatDay = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+    const daysAgo = Number.isNaN(chatDay) ? Infinity : Math.floor((today - chatDay) / 86400000);
+    const groupIndex = daysAgo <= 0 ? 0 : daysAgo < 7 ? 1 : 2;
+    groups[groupIndex].chats.push(chat);
+  });
+
+  return groups.filter((group) => group.chats.length);
+}
+
+function getSavedChatSettings() {
+  const saved = localStorage.getItem(CHAT_SETTINGS_KEY);
+  if (!saved) return DEFAULT_CHAT_SETTINGS;
+
+  try {
+    const parsed = JSON.parse(saved);
+    return {
+      appearance: parsed.appearance === "dark" ? "dark" : "light",
+      sendOnEnter: parsed.sendOnEnter !== false,
+      showSources: parsed.showSources !== false,
+    };
+  } catch {
+    return DEFAULT_CHAT_SETTINGS;
+  }
+}
+
+function renderInlineMarkdown(text, isDark) {
+  const tokenPattern = /(\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\*[^*]+\*|_[^_]+_)/g;
+  return text.split(tokenPattern).map((part, index) => {
+    if (!part) return null;
+    if ((part.startsWith("**") && part.endsWith("**")) || (part.startsWith("__") && part.endsWith("__"))) {
+      return <strong key={index} className="font-semibold">{part.slice(2, -2)}</strong>;
+    }
+    if (part.startsWith("`") && part.endsWith("`")) {
+      return <code key={index} className={`rounded px-1.5 py-0.5 text-[0.9em] ${isDark ? "bg-white/10" : "bg-slate-100"}`}>{part.slice(1, -1)}</code>;
+    }
+    if ((part.startsWith("*") && part.endsWith("*")) || (part.startsWith("_") && part.endsWith("_"))) {
+      return <em key={index}>{part.slice(1, -1)}</em>;
+    }
+    return part;
+  });
+}
+
+function renderAssistantContent(content, isDark) {
+  const blocks = [];
+  let paragraph = [];
+  let list = [];
+  let listType = null;
+  const lines = content.split(/\r?\n/);
+
+  const flushParagraph = () => {
+    if (!paragraph.length) return;
+    blocks.push(
+      <p key={`p-${blocks.length}`} className="whitespace-pre-wrap">
+        {paragraph.map((line, index) => (
+          <span key={index}>{index > 0 && <br />}{renderInlineMarkdown(line, isDark)}</span>
+        ))}
+      </p>
+    );
+    paragraph = [];
+  };
+
+  const flushList = () => {
+    if (!list.length) return;
+    const ListTag = listType === "ordered" ? "ol" : "ul";
+    blocks.push(
+      <ListTag
+        key={`list-${blocks.length}`}
+        className={`space-y-1.5 pl-6 ${listType === "ordered" ? "list-decimal" : "list-disc"}`}
+      >
+        {list.map((item, index) => <li key={index}>{renderInlineMarkdown(item, isDark)}</li>)}
+      </ListTag>
+    );
+    list = [];
+    listType = null;
+  };
+
+  lines.forEach((line) => {
+    const heading = line.match(/^(#{1,3})\s+(.+)$/);
+    const unorderedItem = line.match(/^\s*[-*+]\s+(.+)$/);
+    const orderedItem = line.match(/^\s*\d+[.)]\s+(.+)$/);
+    const quote = line.match(/^\s*>\s?(.*)$/);
+
+    if (!line.trim()) {
+      flushParagraph();
+      flushList();
+      return;
+    }
+
+    if (heading) {
+      flushParagraph();
+      flushList();
+      const HeadingTag = heading[1].length === 1 ? "h3" : "h4";
+      blocks.push(
+        <HeadingTag key={`h-${blocks.length}`} className="font-semibold leading-6">
+          {renderInlineMarkdown(heading[2], isDark)}
+        </HeadingTag>
+      );
+      return;
+    }
+
+    if (unorderedItem || orderedItem) {
+      flushParagraph();
+      const nextListType = orderedItem ? "ordered" : "unordered";
+      if (listType && listType !== nextListType) flushList();
+      listType = nextListType;
+      list.push((unorderedItem || orderedItem)[1]);
+      return;
+    }
+
+    flushList();
+    if (quote) {
+      flushParagraph();
+      blocks.push(
+        <blockquote key={`q-${blocks.length}`} className={`border-l-2 pl-4 italic ${isDark ? "border-[#6b927f] text-slate-300" : "border-[#6b927f] text-slate-600"}`}>
+          {renderInlineMarkdown(quote[1], isDark)}
+        </blockquote>
+      );
+      return;
+    }
+    paragraph.push(line);
+  });
+
+  flushParagraph();
+  flushList();
+  return <div className="space-y-3">{blocks}</div>;
+}
 
 export default function ScriptureChat() {
   const { tradition, textId } = useParams();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [initialConversationId] = useState(createChatId);
+  const conversationId = searchParams.get("conversation") || initialConversationId;
   const scripture = scriptureInfo[textId];
 
+  useEffect(() => {
+    if (searchParams.get("conversation")) return;
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.set("conversation", conversationId);
+    setSearchParams(nextParams, { replace: true });
+  }, [conversationId, searchParams, setSearchParams]);
+
   if (!textId) {
-    return <TraditionChat traditionSlug={tradition} />;
+    return (
+      <TraditionChat
+        key={`${tradition}:${conversationId}`}
+        traditionSlug={tradition}
+        conversationId={conversationId}
+      />
+    );
   }
 
   if (!scripture) {
     return (
-      <div className="min-h-screen bg-[#f7f6f2]">
-        <BackBar />
-        <div className="flex flex-col items-center justify-center py-20 text-slate-400">
+      <div className="flex min-h-screen items-center justify-center bg-[#f4f6f3] px-6">
+        <div className="flex max-w-sm flex-col items-center text-center">
           <BookOpenIcon className="h-10 w-10 text-slate-300" />
           <p className="mt-4 font-medium text-slate-700">We couldn’t find this text.</p>
-          <button onClick={() => navigate("/library")} className="mt-4 rounded-full bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700">
-            Return to the Library
+          <button onClick={() => navigate("/chat")} className="mt-5 rounded-full bg-[#17362d] px-5 py-3 text-sm font-medium text-white hover:bg-[#20483c]">
+            Return to chat
           </button>
         </div>
       </div>
     );
   }
 
-  return <ScriptureChatView key={textId} traditionSlug={tradition} scripture={scripture} />;
+  return (
+    <ScriptureChatView
+      key={`${textId}:${conversationId}`}
+      traditionSlug={tradition}
+      textId={textId}
+      conversationId={conversationId}
+      scripture={scripture}
+    />
+  );
 }
 
-function TraditionChat({ traditionSlug }) {
+function TraditionChat({ traditionSlug, conversationId }) {
   const { data: traditionInfo } = useFetch(
     () => libraryApi.getTraditionBySlug(traditionSlug),
     [traditionSlug]
@@ -51,9 +255,8 @@ function TraditionChat({ traditionSlug }) {
 
   if (!exampleScripture) {
     return (
-      <div className="min-h-screen bg-[#f7f6f2]">
-        <BackBar />
-        <div className="flex flex-col items-center justify-center py-20 text-slate-400">
+      <div className="flex min-h-screen items-center justify-center bg-[#f4f6f3] px-6">
+        <div className="flex max-w-sm flex-col items-center text-center">
           <BookOpenIcon className="h-10 w-10 text-slate-300" />
           <p className="mt-4 font-medium text-slate-700">We couldn’t find this tradition.</p>
         </div>
@@ -63,8 +266,9 @@ function TraditionChat({ traditionSlug }) {
 
   return (
     <ScriptureChatView
-      key={traditionSlug}
       traditionSlug={traditionSlug}
+      textId={null}
+      conversationId={conversationId}
       traditionInfo={traditionInfo}
       scripture={null}
       exampleScripture={exampleScripture}
@@ -74,250 +278,635 @@ function TraditionChat({ traditionSlug }) {
 
 function ScriptureChatView({
   traditionSlug,
+  textId,
+  conversationId,
   traditionInfo,
   scripture,
   exampleScripture = scripture,
 }) {
   const navigate = useNavigate();
+  const { user, logout } = useAuth();
   const chatTraditionSlug = scripture?.traditionSlug ?? traditionSlug;
   const traditionName = scripture?.tradition ?? exampleScripture.tradition;
   const chatTitle = scripture?.title ?? traditionInfo?.name ?? `${traditionName} Scriptures`;
-  const gradient = scripture?.gradient ?? exampleScripture.gradient;
-  const suggestedQuestions = scripture
-    ? SUGGESTED_QUESTIONS
-    : [
-        `What are the key teachings in ${traditionName} scriptures?`,
-        `What do ${traditionName} scriptures teach about finding peace?`,
-        `How can I apply ${traditionName} wisdom in daily life?`,
-      ];
-  const [messages, setMessages] = useState(() => [{
-    id: "welcome",
-    role: "assistant",
-    content: scripture
-      ? `I'm here to help you explore the wisdom of "${scripture.title}". Feel free to ask any questions about this scripture or how its teachings might apply to your life. What would you like to understand better?`
-      : `I'm here to help you explore the wisdom of ${traditionName} scriptures. Ask a question about their teachings and how they might apply to your life.`,
+  const historyStorageKey = `${CHAT_HISTORY_KEY}:${user?.email?.toLowerCase() || "anonymous"}`;
+  const [savedConversation] = useState(() =>
+    readChatHistory(historyStorageKey).find((chat) => chat.id === conversationId)
+  );
+  const [messages, setMessages] = useState(() => savedConversation?.messages || [{
+      id: "welcome",
+      role: "assistant",
+      content: scripture
+        ? `I'm here to help you explore the wisdom of "${scripture.title}". Feel free to ask any questions about this scripture or how its teachings might apply to your life. What would you like to understand better?`
+        : `I'm here to help you explore the wisdom of ${traditionName} scriptures. Ask a question about their teachings and how they might apply to your life.`,
   }]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
+  const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [history, setHistory] = useState(() => readChatHistory(historyStorageKey));
+  const [historySearch, setHistorySearch] = useState("");
+  const [historyError, setHistoryError] = useState("");
+  const [scripturePickerOpen, setScripturePickerOpen] = useState(false);
+  const [scriptureSearch, setScriptureSearch] = useState("");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settings, setSettings] = useState(getSavedChatSettings);
+  const [copiedMessageId, setCopiedMessageId] = useState(null);
+  const [copyFailedMessageId, setCopyFailedMessageId] = useState(null);
+  const isDark = settings.appearance === "dark";
   const bottomRef = useRef(null);
+  const availableScriptures = Object.entries(scriptureInfo).filter(([, item]) =>
+    `${item.title} ${item.tradition}`.toLowerCase().includes(scriptureSearch.trim().toLowerCase())
+  );
+  const filteredHistory = history.filter((chat) =>
+    `${chat.title || ""} ${chat.traditionName || ""} ${scriptureInfo[chat.textId]?.title || ""}`
+      .toLowerCase()
+      .includes(historySearch.trim().toLowerCase())
+  );
+  const historyGroups = groupChatHistory(filteredHistory);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
-  const handleSend = async (e) => {
-    e.preventDefault();
-    const text = input.trim();
-    if (!text || sending) return;
+  const saveConversation = (conversationMessages) => {
+    const firstQuestion = conversationMessages.find((message) => message.role === "user");
+    if (!firstQuestion) return;
 
-    const userMsg = { id: Date.now(), role: "user", content: text };
-    setMessages((prev) => [...prev, userMsg]);
-    setInput("");
-    setSending(true);
+    const title = firstQuestion.content.trim().replace(/\s+/g, " ");
+    const chat = {
+      id: conversationId,
+      title: title.length > 48 ? `${title.slice(0, 48)}…` : title,
+      traditionSlug: chatTraditionSlug,
+      traditionName,
+      textId,
+      messages: conversationMessages,
+      updatedAt: new Date().toISOString(),
+    };
 
+    try {
+      const nextHistory = [
+        chat,
+        ...readChatHistory(historyStorageKey).filter((item) => item.id !== conversationId),
+      ].slice(0, CHAT_HISTORY_LIMIT);
+      localStorage.setItem(historyStorageKey, JSON.stringify(nextHistory));
+      setHistory(nextHistory);
+      setHistoryError("");
+    } catch (error) {
+      console.error("Could not save chat history.", error);
+      setHistoryError("This conversation could not be saved in this browser.");
+    }
+  };
+
+  useEffect(() => {
+    localStorage.setItem(CHAT_SETTINGS_KEY, JSON.stringify(settings));
+  }, [settings]);
+
+  useEffect(() => {
+    if (!settingsOpen) return undefined;
+    const closeOnEscape = (event) => {
+      if (event.key === "Escape") setSettingsOpen(false);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [settingsOpen]);
+
+  const requestAnswer = async (text, previousMessages) => {
     try {
       const res = await api.post(`/chat/${chatTraditionSlug}`, {
         message: text,
         tradition: chatTraditionSlug,
       });
 
-      setMessages((prev) => [
-        ...prev,
+      const nextMessages = [
+        ...previousMessages,
         {
           id: Date.now() + 1,
           role: "assistant",
           content: res.data.content,
           sources: res.data.sources,
           insightSaved: res.data.insightSaved,
+          question: text,
         },
-      ]);
+      ];
+      setMessages(nextMessages);
+      saveConversation(nextMessages);
     } catch {
-      setMessages((prev) => [
-        ...prev,
+      const nextMessages = [
+        ...previousMessages,
         {
           id: Date.now() + 1,
           role: "assistant",
           content: "Something went wrong. Please try again.",
+          question: text,
+          isError: true,
         },
-      ]);
+      ];
+      setMessages(nextMessages);
+      saveConversation(nextMessages);
     } finally {
       setSending(false);
     }
   };
 
+  const handleSend = async (e) => {
+    e.preventDefault();
+    const text = input.trim();
+    if (!text || sending) return;
+
+    const nextMessages = [...messages, { id: Date.now(), role: "user", content: text }];
+    setMessages(nextMessages);
+    setInput("");
+    setSending(true);
+    saveConversation(nextMessages);
+    await requestAnswer(text, nextMessages);
+  };
+
+  const handleRetry = async (failedMessage) => {
+    if (sending || !failedMessage.question) return;
+    const nextMessages = messages.filter((message) => message.id !== failedMessage.id);
+    setMessages(nextMessages);
+    setSending(true);
+    await requestAnswer(failedMessage.question, nextMessages);
+  };
+
+  const handleCopy = async (message) => {
+    try {
+      await navigator.clipboard.writeText(message.content);
+      setCopiedMessageId(message.id);
+      setCopyFailedMessageId(null);
+      window.setTimeout(() => setCopiedMessageId(null), 2000);
+    } catch {
+      setCopyFailedMessageId(message.id);
+      setCopiedMessageId(null);
+    }
+  };
+
+  const startNewChat = () => {
+    setInput("");
+    setMobileSidebarOpen(false);
+    navigate(`${getChatPath(chatTraditionSlug, textId)}?conversation=${createChatId()}`);
+  };
+
+  const selectScripture = (selectedTextId, selectedScripture) => {
+    navigate(`${getChatPath(selectedScripture.traditionSlug, selectedTextId)}?conversation=${conversationId}`);
+    setScripturePickerOpen(false);
+    setScriptureSearch("");
+    setMobileSidebarOpen(false);
+  };
+
+  const openConversation = (chat) => {
+    navigate(`${getChatPath(chat.traditionSlug, chat.textId)}?conversation=${chat.id}`);
+    setMobileSidebarOpen(false);
+  };
+
+  const deleteConversation = (chat) => {
+    try {
+      const nextHistory = readChatHistory(historyStorageKey).filter((item) => item.id !== chat.id);
+      localStorage.setItem(historyStorageKey, JSON.stringify(nextHistory));
+      setHistory(nextHistory);
+      setHistoryError("");
+      if (chat.id === conversationId) {
+        navigate(`${getChatPath(chatTraditionSlug, textId)}?conversation=${createChatId()}`);
+      }
+    } catch (error) {
+      console.error("Could not delete saved chat history.", error);
+      setHistoryError("This conversation could not be removed from this browser.");
+    }
+  };
+
+  const handleSignOut = () => {
+    logout();
+    navigate("/welcome", { replace: true });
+  };
+
   return (
-    <div className="min-h-screen bg-[#f7f6f2]">
-      <BackBar />
+    <div className={`flex h-dvh min-h-0 min-w-0 overflow-hidden ${isDark ? "bg-[#101815] text-slate-100" : "bg-[#eef2ef] text-slate-900"}`}>
+      {mobileSidebarOpen && (
+        <button
+          type="button"
+          aria-label="Close conversation menu"
+          onClick={() => setMobileSidebarOpen(false)}
+          className="fixed inset-0 z-40 bg-slate-950/25 backdrop-blur-sm lg:hidden"
+        />
+      )}
 
-      <main className="mx-auto grid max-w-7xl grid-cols-1 gap-5 px-4 pb-6 pt-5 sm:px-6 lg:h-[calc(100vh-4.5rem)] lg:grid-cols-[320px_minmax(0,1fr)] lg:gap-6 lg:px-8 lg:pb-6 lg:pt-6">
-        <aside className="h-fit overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-sm">
-          <div className={`relative flex h-36 items-end overflow-hidden bg-gradient-to-br p-6 ${gradient}`}>
-            <span className="absolute -bottom-16 -right-4 text-[11rem] leading-none text-white/10" aria-hidden="true">✦</span>
-            <span className="relative rounded-full border border-white/25 bg-black/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-white backdrop-blur-sm">
-              {traditionName}
-            </span>
-          </div>
+      <aside
+        className={`fixed inset-y-0 left-0 z-50 flex w-[min(282px,100vw)] flex-col border-r border-white/10 bg-[#17362d] text-white transition-transform duration-300 lg:static lg:z-auto lg:w-[282px] lg:shrink-0 lg:translate-x-0 ${
+          mobileSidebarOpen ? "translate-x-0" : "-translate-x-full"
+        } ${desktopSidebarOpen ? "lg:flex" : "lg:hidden"}`}
+      >
+        <div className="flex h-16 items-center justify-between px-5">
+          <button onClick={() => navigate("/")} className="flex items-center gap-2.5" aria-label="Go to GyanSetu home">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#e6a85a] text-sm font-bold text-[#17362d]">GS</span>
+            <span className="text-[15px] font-semibold tracking-tight">GyanSetu</span>
+          </button>
+          <button onClick={() => setMobileSidebarOpen(false)} className="rounded-lg p-2 text-white/60 hover:bg-white/10 hover:text-white lg:hidden" aria-label="Close menu">
+            <span className="block text-lg leading-none">×</span>
+          </button>
+        </div>
 
-          <div className="p-6">
-            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-800">
-              {scripture ? "Reflect on a text" : "Explore a tradition"}
+        <div className="px-3 pb-4">
+          <button
+            type="button"
+            onClick={startNewChat}
+            className="flex w-full items-center gap-3 rounded-xl border border-white/12 bg-white/8 px-3.5 py-3 text-sm font-medium text-white transition hover:bg-white/12"
+          >
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/10 text-lg leading-none">+</span>
+            New conversation
+          </button>
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto px-3">
+          <div className="px-1 pt-2">
+            <label htmlFor="chat-history-search" className="sr-only">Search chat history</label>
+            <input
+              id="chat-history-search"
+              type="search"
+              value={historySearch}
+              onChange={(event) => setHistorySearch(event.target.value)}
+              placeholder="Search conversations"
+              className="w-full rounded-lg border border-white/10 bg-white/8 px-3 py-2.5 text-xs text-white outline-none placeholder:text-white/40 focus:border-white/30"
+            />
+            <p className="px-2 pb-2 pt-4 text-[10px] font-semibold uppercase tracking-[0.18em] text-white/45">
+              Recent conversations
             </p>
-            <h1 className="mt-2 text-2xl font-semibold leading-tight tracking-tight text-slate-900">{chatTitle}</h1>
-            <p className="mt-2 text-sm leading-6 text-slate-500">
-              {scripture ? scripture.description : traditionInfo?.tagline}
-            </p>
-
-            {scripture?.verse && (
-              <blockquote className="mt-6 rounded-2xl border-l-2 border-amber-600 bg-[#f7f5ef] px-4 py-4">
-                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-amber-800">A thought to begin with</p>
-                <p className="mt-2 font-serif text-sm italic leading-6 text-slate-700">“{scripture.verse}”</p>
-              </blockquote>
-            )}
-
-            {scripture && <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4">
-              <div>
-                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">Theme</p>
-                <p className="mt-1 text-sm font-medium text-slate-700">{scripture.category}</p>
+            {historyGroups.map((group) => (
+              <div key={group.title} className="mb-4">
+                <p className="px-2 pb-1.5 text-[10px] font-medium text-white/40">{group.title}</p>
+                <div className="space-y-1">
+                  {group.chats.map((chat) => (
+                    <div key={chat.id} className="group flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => openConversation(chat)}
+                        aria-current={chat.id === conversationId ? "page" : undefined}
+                        className={`min-w-0 flex-1 rounded-lg px-2.5 py-2.5 text-left text-xs transition ${
+                          chat.id === conversationId ? "bg-white/12 text-white" : "text-white/75 hover:bg-white/8 hover:text-white"
+                        }`}
+                      >
+                        <span className="block truncate font-medium">{chat.title || "New conversation"}</span>
+                        <span className="mt-1 block truncate text-[10px] text-white/40">
+                          {chat.textId ? scriptureInfo[chat.textId]?.title || chat.traditionName : `${chat.traditionName} Scriptures`}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteConversation(chat)}
+                        aria-label={`Delete ${chat.title || "conversation"}`}
+                        title="Delete conversation"
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-base text-white/35 opacity-100 transition hover:bg-red-400/15 hover:text-red-200 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                </div>
               </div>
-              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-900">
-                <BookOpenIcon className="h-5 w-5" />
-              </span>
-            </div>}
-
-            <button
-              onClick={() => navigate(`/library/${chatTraditionSlug}`)}
-              className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 py-2.5 text-sm font-semibold text-slate-600 transition hover:border-emerald-800/30 hover:bg-emerald-50/50 hover:text-emerald-950"
-            >
-              <ArrowLeftIcon className="h-4 w-4" />
-              Browse {traditionName} texts
-            </button>
-          </div>
-        </aside>
-
-        <section aria-label={`Chat about ${chatTitle}`} className="flex min-h-[70vh] flex-col overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-sm lg:min-h-0">
-          <header className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-4 sm:px-6">
-            <div className="flex min-w-0 items-center gap-3">
-              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#263d37] text-white">
-                <SparklesIcon className="h-5 w-5" />
-              </span>
-              <div className="min-w-0">
-                <p className="truncate text-sm font-semibold text-slate-900">
-                  {scripture ? "Explore the teaching" : "Ask about the scriptures"}
-                </p>
-                <p className="truncate text-xs text-slate-500">
-                  {scripture ? `${scripture.title} · ${traditionName}` : chatTitle}
-                </p>
-              </div>
-            </div>
-            <span className="hidden items-center gap-2 rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-800 sm:inline-flex">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
-              Scripture-guided
-            </span>
-          </header>
-
-          <div className="flex-1 space-y-5 overflow-y-auto bg-[#fcfbf8] px-4 py-5 sm:px-7 sm:py-7">
-            {messages.map((m) => (
-              <ChatBubble key={m.id} message={m} />
             ))}
+            {filteredHistory.length === 0 && (
+              <p className="px-2 py-3 text-xs leading-5 text-white/50">
+                {historySearch ? "No conversations match your search." : "Your conversations will appear here."}
+              </p>
+            )}
+            {historyError && <p role="status" className="px-2 py-2 text-xs leading-5 text-rose-200">{historyError}</p>}
+            <p className="px-2 pb-2 text-[10px] text-white/35">History is saved in this browser.</p>
+          </div>
 
-            {messages.length === 1 && !sending && (
-              <div className="ml-10 pt-1">
-                <p className="mb-2 text-xs font-medium text-slate-500">Not sure where to start? Try asking:</p>
-                <div className="flex flex-wrap gap-2">
-                  {suggestedQuestions.map((question) => (
+          <div className="mt-6 border-t border-white/10 pt-5">
+            <button
+              type="button"
+              onClick={() => setScripturePickerOpen((open) => !open)}
+              aria-expanded={scripturePickerOpen}
+              className="flex w-full items-center justify-between rounded-xl px-3.5 py-3 text-left text-sm font-medium text-white/85 transition hover:bg-white/8 hover:text-white"
+            >
+              <span className="flex items-center gap-3">
+                <BookOpenIcon className="h-4 w-4" />
+                Add a scripture
+              </span>
+              <span className="text-lg text-white/50">{scripturePickerOpen ? "−" : "+"}</span>
+            </button>
+
+            {scripturePickerOpen && (
+              <div className="mt-2 px-2">
+                <input
+                  type="search"
+                  aria-label="Search scriptures"
+                  value={scriptureSearch}
+                  onChange={(event) => setScriptureSearch(event.target.value)}
+                  placeholder="Search texts or traditions"
+                  className="w-full rounded-lg border border-white/10 bg-white/8 px-3 py-2.5 text-xs text-white outline-none placeholder:text-white/40 focus:border-white/30"
+                />
+                <div className="mt-2 max-h-52 space-y-1 overflow-y-auto">
+                  {availableScriptures.map(([textId, item]) => (
                     <button
-                      key={question}
+                      key={textId}
                       type="button"
-                      onClick={() => setInput(question)}
-                      className="rounded-full border border-slate-200 bg-white px-3 py-2 text-left text-xs text-slate-600 transition hover:border-emerald-700/40 hover:bg-emerald-50 hover:text-emerald-950"
+                      onClick={() => selectScripture(textId, item)}
+                      className="w-full rounded-lg px-3 py-2 text-left transition hover:bg-white/10"
                     >
-                      {question}
+                      <span className="block truncate text-xs font-medium text-white/90">{item.title}</span>
+                      <span className="mt-0.5 block text-[10px] text-white/50">{item.tradition}</span>
+                    </button>
+                  ))}
+                  {availableScriptures.length === 0 && (
+                    <p className="px-3 py-3 text-xs text-white/55">No scriptures match that search.</p>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="m-3 rounded-2xl border border-white/10 bg-white/6 p-4">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#e6a85a]">Guided by scriptures</p>
+          {scripture?.verse ? (
+            <p className="mt-2 line-clamp-3 font-serif text-xs italic leading-5 text-white/65">“{scripture.verse}”</p>
+          ) : (
+            <p className="mt-2 text-xs leading-5 text-white/55">{traditionInfo?.tagline || "Explore timeless wisdom for everyday life."}</p>
+          )}
+        </div>
+
+        <div className="mx-3 mb-3 flex items-center gap-2 rounded-xl border border-white/10 p-2">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#e6a85a] text-sm font-semibold text-[#17362d]">
+            {user?.initial || user?.name?.charAt(0)?.toUpperCase() || "G"}
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-xs font-medium text-white">{user?.name || "Your account"}</p>
+            <p className="truncate text-[10px] text-white/50">{user?.email || "GyanSetu member"}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            aria-label="Open settings"
+            title="Settings"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-white/65 transition hover:bg-white/10 hover:text-white"
+          >
+            <SettingsIcon className="h-5 w-5" />
+          </button>
+        </div>
+      </aside>
+
+      <main className={`flex min-w-0 flex-1 flex-col ${isDark ? "bg-[#101815]" : "bg-[#f9faf8]"}`}>
+        <header className={`flex h-16 shrink-0 items-center border-b px-3 backdrop-blur sm:px-6 ${isDark ? "border-white/10 bg-[#151e1a]/95" : "border-slate-200/80 bg-white/90"}`}>
+          <button
+            type="button"
+            onClick={() => {
+              if (window.matchMedia("(min-width: 1024px)").matches) {
+                setDesktopSidebarOpen((open) => !open);
+              } else {
+                setMobileSidebarOpen(true);
+              }
+            }}
+            className={`mr-3 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border ${isDark ? "border-white/15 text-slate-300 hover:bg-white/5" : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
+            aria-label="Toggle conversation sidebar"
+            title="Toggle sidebar"
+          >
+            <MenuIcon className="h-5 w-5" />
+          </button>
+          <div className="min-w-0">
+            <h1 className={`truncate text-sm font-semibold sm:text-[15px] ${isDark ? "text-slate-100" : "text-slate-900"}`}>{chatTitle}</h1>
+            <p className={`mt-0.5 truncate text-xs ${isDark ? "text-slate-400" : "text-slate-500"}`}>{traditionName} · Scripture-guided chat</p>
+          </div>
+        </header>
+
+        <section aria-label={`Chat about ${chatTitle}`} className="flex min-h-0 flex-1 flex-col">
+          <div className="flex-1 overflow-y-auto">
+            <div className="mx-auto w-full max-w-3xl px-3 py-5 sm:px-8 sm:py-9">
+              {messages.map((message) => (
+                <ChatBubble
+                  key={message.id}
+                  message={message}
+                  isDark={isDark}
+                  showSources={settings.showSources}
+                  copied={copiedMessageId === message.id}
+                  copyFailed={copyFailedMessageId === message.id}
+                  onCopy={handleCopy}
+                  onRetry={handleRetry}
+                />
+              ))}
+
+              {sending && (
+                <div className="mt-6 flex gap-3">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#17362d] text-white">
+                    <SparklesIcon className="h-4 w-4" />
+                  </span>
+                  <div className={`flex items-center gap-1.5 rounded-2xl rounded-tl-sm border px-4 py-3 shadow-sm ${isDark ? "border-white/10 bg-[#151e1a]" : "border-slate-200 bg-white"}`}>
+                    <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#6b927f]" />
+                    <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#6b927f] [animation-delay:0.12s]" />
+                    <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#6b927f] [animation-delay:0.24s]" />
+                  </div>
+                </div>
+              )}
+              <div ref={bottomRef} />
+            </div>
+          </div>
+
+          <div className={`shrink-0 border-t px-3 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-4 ${isDark ? "border-white/10 bg-[#151e1a]" : "border-slate-200/70 bg-white"}`}>
+            <form onSubmit={handleSend} className="mx-auto max-w-3xl">
+              <div className={`flex items-end gap-2 rounded-[22px] border p-2 transition focus-within:border-[#6b927f] focus-within:ring-4 focus-within:ring-[#6b927f]/10 ${isDark ? "border-white/15 bg-[#101815]" : "border-slate-300 bg-white shadow-[0_8px_30px_rgba(15,23,42,0.08)]"}`}>
+                <textarea
+                  rows={1}
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (
+                      (settings.sendOnEnter && e.key === "Enter" && !e.shiftKey) ||
+                      (!settings.sendOnEnter && e.key === "Enter" && (e.ctrlKey || e.metaKey))
+                    ) {
+                      e.preventDefault();
+                      handleSend(e);
+                    }
+                  }}
+                  aria-label={`Ask a question about ${chatTitle}`}
+                  placeholder="Ask a question..."
+                  className={`max-h-32 min-h-11 flex-1 resize-none bg-transparent px-3 py-3 text-[15px] outline-none placeholder:text-slate-400 ${isDark ? "text-slate-100" : "text-slate-800"}`}
+                />
+                <button
+                  type="submit"
+                  disabled={sending || !input.trim()}
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#17362d] text-xl text-white transition hover:bg-[#20483c] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400"
+                  aria-label="Send message"
+                >
+                  ↑
+                </button>
+              </div>
+              <p className={`mt-2 hidden text-center text-[10px] sm:block ${isDark ? "text-slate-500" : "text-slate-400"}`}>
+                {settings.sendOnEnter ? "Enter to send · Shift + Enter for a new line" : "Ctrl + Enter to send · Enter for a new line"} · Scripture-guided responses may contain inaccuracies.
+              </p>
+            </form>
+          </div>
+        </section>
+      </main>
+
+      {settingsOpen && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm">
+          <button
+            type="button"
+            className="absolute inset-0 cursor-default"
+            onClick={() => setSettingsOpen(false)}
+            aria-label="Close settings"
+          />
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="chat-settings-title"
+            className={`relative z-10 max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-3xl border p-5 shadow-2xl sm:p-7 ${isDark ? "border-white/10 bg-[#151e1a] text-slate-100" : "border-slate-200 bg-white text-slate-900"}`}
+          >
+            <header className="flex items-start justify-between gap-4">
+              <div>
+                <h2 id="chat-settings-title" className="text-xl font-semibold">Settings</h2>
+                <p className={`mt-1 text-sm ${isDark ? "text-slate-400" : "text-slate-500"}`}>
+                  Make the chat feel right for you.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(false)}
+                className={`flex h-9 w-9 items-center justify-center rounded-full text-xl ${isDark ? "text-slate-400 hover:bg-white/10" : "text-slate-500 hover:bg-slate-100"}`}
+                aria-label="Close settings"
+              >
+                ×
+              </button>
+            </header>
+
+            <div className={`mt-6 divide-y ${isDark ? "divide-white/10" : "divide-slate-100"}`}>
+              <div className="py-5 first:pt-0">
+                <p className="text-sm font-semibold">Appearance</p>
+                <p className={`mt-1 text-xs ${isDark ? "text-slate-400" : "text-slate-500"}`}>
+                  Choose the chat color theme.
+                </p>
+                <div className={`mt-3 inline-flex rounded-xl p-1 ${isDark ? "bg-[#101815]" : "bg-slate-100"}`}>
+                  {["light", "dark"].map((appearance) => (
+                    <button
+                      key={appearance}
+                      type="button"
+                      onClick={() => setSettings((current) => ({ ...current, appearance }))}
+                      aria-pressed={settings.appearance === appearance}
+                      className={`rounded-lg px-4 py-2 text-sm font-medium capitalize transition ${
+                        settings.appearance === appearance
+                          ? isDark
+                            ? "bg-[#263d34] text-white shadow-sm"
+                            : "bg-white text-slate-900 shadow-sm"
+                          : isDark
+                            ? "text-slate-400 hover:text-white"
+                            : "text-slate-500 hover:text-slate-900"
+                      }`}
+                    >
+                      {appearance}
                     </button>
                   ))}
                 </div>
               </div>
-            )}
 
-            {sending && (
-              <div className="flex items-center gap-3">
-                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#263d37] text-white">
-                  <SparklesIcon className="h-4 w-4" />
+              <label className="flex cursor-pointer items-center justify-between gap-4 py-5">
+                <span>
+                  <span className="block text-sm font-semibold">Send with Enter</span>
+                  <span className={`mt-1 block text-xs ${isDark ? "text-slate-400" : "text-slate-500"}`}>
+                    Turn off to use Enter for new lines.
+                  </span>
                 </span>
-                <div className="flex items-center gap-1.5 rounded-2xl rounded-tl-sm border border-slate-100 bg-white px-4 py-3">
-                  <span className="h-2 w-2 animate-bounce rounded-full bg-emerald-700" />
-                  <span className="h-2 w-2 animate-bounce rounded-full bg-emerald-700 [animation-delay:0.1s]" />
-                  <span className="h-2 w-2 animate-bounce rounded-full bg-emerald-700 [animation-delay:0.2s]" />
-                  <span className="ml-2 text-xs text-slate-500">Reflecting on the text…</span>
-                </div>
-              </div>
-            )}
-            <div ref={bottomRef} />
-          </div>
+                <input
+                  type="checkbox"
+                  checked={settings.sendOnEnter}
+                  onChange={(event) => setSettings((current) => ({ ...current, sendOnEnter: event.target.checked }))}
+                  className="h-4 w-4 accent-[#23614b]"
+                />
+              </label>
 
-          <form onSubmit={handleSend} className="border-t border-slate-100 bg-white p-3 sm:p-5">
-            <div className="flex items-end gap-2 rounded-2xl border border-slate-200 bg-[#fcfbf8] p-2 transition focus-within:border-emerald-700/50 focus-within:ring-4 focus-within:ring-emerald-800/5">
-              <textarea
-                rows={1}
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    handleSend(e);
-                  }
-                }}
-                aria-label={`Ask a question about ${chatTitle}`}
-                placeholder={`Ask what ${chatTitle} can teach you…`}
-                className="max-h-32 min-h-11 flex-1 resize-y bg-transparent px-3 py-3 text-sm text-slate-700 outline-none placeholder:text-slate-400"
-              />
-              <button
-                type="submit"
-                disabled={sending || !input.trim()}
-                className="flex h-11 shrink-0 items-center gap-2 rounded-xl bg-[#263d37] px-4 text-sm font-semibold text-white transition hover:bg-[#1b2f2a] disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                {sending ? "Sending…" : "Send"}
-                <span aria-hidden="true">↑</span>
-              </button>
+              <label className="flex cursor-pointer items-center justify-between gap-4 py-5">
+                <span>
+                  <span className="block text-sm font-semibold">Show scripture sources</span>
+                  <span className={`mt-1 block text-xs ${isDark ? "text-slate-400" : "text-slate-500"}`}>
+                    Display source titles below responses.
+                  </span>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={settings.showSources}
+                  onChange={(event) => setSettings((current) => ({ ...current, showSources: event.target.checked }))}
+                  className="h-4 w-4 accent-[#23614b]"
+                />
+              </label>
+
+              <div className="flex flex-col gap-3 py-5 sm:flex-row sm:items-center sm:justify-between">
+                <span>
+                  <span className="block text-sm font-semibold">Clear conversation</span>
+                  <span className={`mt-1 block text-xs ${isDark ? "text-slate-400" : "text-slate-500"}`}>
+                    Remove the messages from this chat.
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (window.confirm("Clear all messages in this conversation?")) {
+                      startNewChat();
+                      setSettingsOpen(false);
+                    }
+                  }}
+                  className={`shrink-0 rounded-xl border px-3.5 py-2 text-sm font-medium transition ${isDark ? "border-white/15 text-slate-200 hover:bg-white/5" : "border-slate-200 text-slate-700 hover:bg-slate-50"}`}
+                >
+                  Clear chat
+                </button>
+              </div>
             </div>
-            <p className="mt-2 text-center text-[11px] text-slate-400">
-              Answers are guided by {scripture ? "the selected scripture" : `${traditionName} scriptures`}. Press Enter to send · Shift + Enter for a new line.
-            </p>
-          </form>
-        </section>
-      </main>
+
+            <footer className={`mt-1 flex items-center justify-between border-t pt-4 ${isDark ? "border-white/10" : "border-slate-100"}`}>
+              <p className={`truncate pr-3 text-xs ${isDark ? "text-slate-400" : "text-slate-500"}`}>
+                Signed in as {user?.name || user?.email || "GyanSetu member"}
+              </p>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="flex shrink-0 items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium text-red-600 transition hover:bg-red-50"
+              >
+                <LogOutIcon className="h-4 w-4" />
+                Sign out
+              </button>
+            </footer>
+          </section>
+        </div>
+      )}
     </div>
   );
 }
 
-function ChatBubble({ message }) {
+function ChatBubble({
+  message,
+  isDark,
+  showSources,
+  copied,
+  copyFailed,
+  onCopy,
+  onRetry,
+}) {
   const isUser = message.role === "user";
 
   return (
-    <div className={`flex items-end gap-2.5 ${isUser ? "justify-end" : "justify-start"}`}>
+    <div className={`mb-6 flex items-start gap-3 ${isUser ? "justify-end" : "justify-start"}`}>
       {!isUser && (
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#263d37] text-white">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#17362d] text-white">
           <SparklesIcon className="h-4 w-4" />
         </span>
       )}
-      <div className={`max-w-[88%] space-y-2 sm:max-w-[78%]`}>
-        <div className={`rounded-2xl px-4 py-3.5 text-sm leading-7 shadow-sm ${
+      <div className={`max-w-[88%] space-y-2.5 sm:max-w-[78%]`}>
+        <div className={`px-1 text-[11px] font-semibold uppercase tracking-[0.12em] ${isUser ? "text-right text-slate-400" : isDark ? "text-slate-400" : "text-slate-500"}`}>
+          {isUser ? "You" : "GyanSetu"}
+        </div>
+        <div className={`text-[15px] leading-7 ${
           isUser
-            ? "rounded-br-md bg-[#263d37] text-white"
-            : "rounded-bl-md border border-slate-100 bg-white text-slate-700"
+            ? "rounded-2xl rounded-br-sm bg-[#17362d] px-4 py-3 text-white"
+            : message.isError
+              ? `rounded-2xl rounded-tl-sm border px-5 py-4 ${isDark ? "border-red-900/50 bg-red-950/30 text-red-200" : "border-red-200 bg-red-50 text-red-800"}`
+              : `rounded-2xl rounded-tl-sm border px-5 py-4 ${isDark ? "border-white/10 bg-[#151e1a] text-slate-200" : "border-slate-200 bg-white text-slate-700 shadow-sm"}`
         }`}>
-          {message.content}
+          {isUser ? message.content : renderAssistantContent(message.content, isDark)}
         </div>
 
-        {message.insightSaved && (
-          <p className="px-1 text-xs font-medium text-emerald-800">
-            Saved to My Journey
-          </p>
-        )}
-
         {/* Source citations */}
-        {message.sources && message.sources.length > 0 && (
+        {showSources && message.sources && message.sources.length > 0 && (
           <div className="px-1">
-            <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-slate-400">From these sources</p>
+            <p className={`mb-1.5 text-[11px] font-medium uppercase tracking-wide ${isDark ? "text-slate-500" : "text-slate-400"}`}>From these sources</p>
             <div className="flex flex-wrap gap-1.5">
               {message.sources.map((s, i) => (
                 <span
@@ -330,8 +919,38 @@ function ChatBubble({ message }) {
             </div>
           </div>
         )}
+
+        {!isUser && (
+          <div className="flex flex-wrap items-center gap-1 px-1 pt-0.5">
+            {!message.isError && (
+              <button
+                type="button"
+                onClick={() => onCopy(message)}
+                className={`inline-flex min-h-8 items-center gap-1.5 rounded-lg px-2 text-xs transition ${
+                  isDark ? "text-slate-400 hover:bg-white/8 hover:text-slate-100" : "text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                }`}
+                aria-label={copyFailed ? "Could not copy response" : copied ? "Response copied" : "Copy response"}
+                title={copyFailed ? "Could not copy response" : copied ? "Copied" : "Copy"}
+              >
+                <CopyIcon className="h-3.5 w-3.5" />
+                {copyFailed ? "Copy failed" : copied ? "Copied" : "Copy"}
+              </button>
+            )}
+            {message.isError && (
+              <button
+                type="button"
+                onClick={() => onRetry(message)}
+                className={`inline-flex min-h-8 items-center gap-1.5 rounded-lg px-2 text-xs transition ${
+                  isDark ? "text-slate-400 hover:bg-white/8 hover:text-slate-100" : "text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                }`}
+              >
+                <RetryIcon className="h-3.5 w-3.5" />
+                Retry
+              </button>
+            )}
+          </div>
+        )}
       </div>
-      {isUser && <span className="mb-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-amber-100 text-xs font-semibold text-amber-900">You</span>}
     </div>
   );
 }

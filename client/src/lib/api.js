@@ -64,13 +64,3 @@ export const libraryApi = {
 export const wisdomApi = {
   search: (query) => api.post("/wisdom/search", { query }),
 };
-
-// ── Journey ──────────────────────────────────────────────────────────────────
-export const journeyApi = {
-  getSummary: () => api.get("/journey/summary"),
-  getMilestones: () => api.get("/journey/milestones"),
-  getInsights: () => api.get("/journey/insights"),
-  updateNote: (insightId, note) =>
-    api.patch(`/journey/insights/${insightId}/note`, { note }),
-  deleteInsight: (insightId) => api.delete(`/journey/insights/${insightId}`),
-};

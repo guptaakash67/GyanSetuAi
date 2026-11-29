@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Navbar from "../components/Navbar";
-import { SearchIcon, BoltIcon, BookOpenIcon, CompassIcon } from "../components/Icons";
+import { SearchIcon, BoltIcon, BookOpenIcon } from "../components/Icons";
 import { useFetch } from "../hooks/useFetch";
 import { libraryApi } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
@@ -13,7 +13,6 @@ const { topicChips: TOPIC_CHIPS, featureCards: FEATURE_CARDS, footerColumns: FOO
 const FEATURE_ICONS = {
   bolt: BoltIcon,
   book: BookOpenIcon,
-  compass: CompassIcon,
 };
 
 export default function Home() {
@@ -76,7 +75,7 @@ export default function Home() {
 
       {/* Feature cards */}
       <section className="mx-auto max-w20xl px-5 py-20 text-center sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 gap-5 sm:grid-cols-3 lg:gap-8">
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:gap-8">
           {FEATURE_CARDS.map(({ icon, title, description, to }) => {
             const Icon = FEATURE_ICONS[icon];
             return (
@@ -120,10 +119,10 @@ export default function Home() {
             Get Started
           </button>
           <button
-            onClick={() => navigate("/library")}
+            onClick={() => navigate("/chat")}
             className="rounded-full border border-slate-200 bg-white px-6 py-2.5 text-sm font-medium text-slate-700 hover:border-slate-300"
           >
-            Explore Library
+            Open Scripture Chat
           </button>
         </div>
       </section>

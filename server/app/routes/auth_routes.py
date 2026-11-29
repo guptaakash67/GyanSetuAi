@@ -15,6 +15,8 @@ import hmac
 import logging
 
 from datetime import datetime, timedelta
+from email.utils import formataddr
+from html import escape as escape_html
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 
@@ -115,102 +117,94 @@ def delete_otp(email: str):
     redis_client.delete(f"otp:{email}")
 
 
-def send_password_reset_email(to_email: str, otp: str, name: str):
+def _send_auth_code_email(
+    to_email: str,
+    otp: str,
+    name: str,
+    purpose: str,
+) -> None:
     if not SMTP_EMAIL or not SMTP_PASSWORD:
         raise HTTPException(
             status_code=500,
             detail="Email service not configured."
         )
 
-    msg = MIMEText(
-        f"Hi {name},\n\n"
-        f"Your GyanSetu password reset code is {otp}.\n"
-        f"It expires in {OTP_EXPIRE_SECONDS} seconds. "
-        "If you did not request this, you can ignore this email.",
-        "plain",
+    is_password_reset = purpose == "password_reset"
+    subject = "Your GyanSetu password reset code" if is_password_reset else "Verify your GyanSetu email"
+    heading = "Reset your password" if is_password_reset else "Welcome to GyanSetu"
+    instruction = (
+        "Use this one-time code to reset your password."
+        if is_password_reset
+        else "Use this one-time code to verify your email and finish creating your account."
     )
-    msg["Subject"] = "GyanSetu - Password Reset Code"
-    msg["From"] = SMTP_EMAIL
+    expiry_minutes = max(1, (OTP_EXPIRE_SECONDS + 59) // 60)
+    expiry_label = f"{expiry_minutes} minute" + ("s" if expiry_minutes != 1 else "")
+    safe_name = escape_html(name)
+    plain_text = (
+        f"Hi {name},\n\n"
+        f"{instruction}\n\n"
+        f"{otp}\n\n"
+        f"This code expires in {expiry_label}. "
+        "If you did not request this, you can safely ignore this email."
+    )
+
+    msg = MIMEMultipart("alternative")
+    msg["Subject"] = subject
+    msg["From"] = formataddr(("GyanSetu", SMTP_EMAIL))
     msg["To"] = to_email
 
+    html = f"""
+    <!doctype html>
+    <html lang="en">
+      <body style="margin:0;padding:0;background:#f4f6f3;font-family:Arial,Helvetica,sans-serif;color:#1f2937;">
+        <div style="display:none;max-height:0;overflow:hidden;opacity:0;">Your secure GyanSetu code is inside.</div>
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f4f6f3;padding:32px 12px;">
+          <tr>
+            <td align="center">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;">
+                <tr>
+                  <td style="padding:0 8px 20px;text-align:center;">
+                    <span style="display:inline-block;width:42px;height:42px;line-height:42px;border-radius:13px;background:#17362d;color:#ffffff;font-size:14px;font-weight:700;">GS</span>
+                    <div style="margin-top:10px;color:#17362d;font-size:18px;font-weight:700;">GyanSetu</div>
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding:32px 28px;background:#ffffff;border:1px solid #e3e9e4;border-radius:20px;">
+                    <p style="margin:0 0 8px;color:#6b8276;font-size:11px;font-weight:700;letter-spacing:2px;text-align:center;text-transform:uppercase;">A space for reflection</p>
+                    <h1 style="margin:0 0 18px;color:#17362d;font-size:24px;line-height:1.3;text-align:center;">{heading}</h1>
+                    <p style="margin:0 0 8px;color:#334155;font-size:15px;line-height:1.6;">Hi {safe_name},</p>
+                    <p style="margin:0 0 22px;color:#475569;font-size:14px;line-height:1.7;">{instruction}</p>
+                    <div style="padding:20px 12px;border:1px solid #e6eee8;border-radius:14px;background:#f4f7f4;color:#17362d;font-size:32px;font-weight:700;letter-spacing:10px;text-align:center;">{otp}</div>
+                    <p style="margin:18px 0 0;color:#64748b;font-size:13px;line-height:1.6;text-align:center;">This code expires in {expiry_label}.</p>
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding:18px 12px 0;color:#7b8790;font-size:12px;line-height:1.6;text-align:center;">
+                    If you didn’t request this, you can safely ignore this email.
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+        </table>
+      </body>
+    </html>
+    """
+
+    msg.attach(MIMEText(plain_text, "plain", "utf-8"))
+    msg.attach(MIMEText(html, "html", "utf-8"))
     with smtplib.SMTP(SMTP_HOST, SMTP_PORT) as server:
         server.starttls()
         server.login(SMTP_EMAIL, SMTP_PASSWORD)
         server.sendmail(SMTP_EMAIL, to_email, msg.as_string())
 
 
+def send_password_reset_email(to_email: str, otp: str, name: str):
+    _send_auth_code_email(to_email, otp, name, "password_reset")
+
+
 def send_otp_email(to_email: str, otp: str, name: str):
-
-    if not SMTP_EMAIL or not SMTP_PASSWORD:
-        raise HTTPException(
-            status_code=500,
-            detail="Email service not configured."
-        )
-
-    msg = MIMEMultipart("alternative")
-
-    msg["Subject"] = "GyanSetu - Your Verification Code"
-    msg["From"] = SMTP_EMAIL
-    msg["To"] = to_email
-
-    html = f"""
-    <div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:32px;background:#F7F8FA;border-radius:16px;">
-
-      <div style="text-align:center;margin-bottom:24px;">
-
-        <div style="display:inline-flex;align-items:center;justify-content:center;width:48px;height:48px;background:#3730a3;border-radius:50%;">
-          <span style="color:white;font-size:20px;font-weight:700;">GS</span>
-        </div>
-
-        <h2 style="margin:12px 0 0;color:#0f172a;font-size:20px;">
-          GyanSetu
-        </h2>
-
-      </div>
-
-      <div style="background:white;border-radius:12px;padding:28px;text-align:center;">
-
-        <p style="color:#475569;margin:0 0 8px;">
-          Hi {name},
-        </p>
-
-        <p style="color:#475569;margin:0 0 24px;">
-          Your verification code is:
-        </p>
-
-        <div style="background:#eef2ff;border-radius:12px;padding:20px;letter-spacing:12px;font-size:32px;font-weight:700;color:#3730a3;">
-          {otp}
-        </div>
-
-        <p style="color:#94a3b8;font-size:13px;margin:20px 0 0;">
-          This code expires in 1 minute.
-        </p>
-
-      </div>
-
-      <p style="text-align:center;color:#94a3b8;font-size:12px;margin-top:20px;">
-        If you didn't request this, please ignore this email.
-      </p>
-
-    </div>
-    """
-
-    msg.attach(MIMEText(html, "html"))
-
-    with smtplib.SMTP(SMTP_HOST, SMTP_PORT) as server:
-
-        server.starttls()
-
-        server.login(
-            SMTP_EMAIL,
-            SMTP_PASSWORD
-        )
-
-        server.sendmail(
-            SMTP_EMAIL,
-            to_email,
-            msg.as_string()
-        )
+    _send_auth_code_email(to_email, otp, name, "verify_email")
 
 
 def create_jwt(email: str, name: str):

@@ -14,7 +14,7 @@ export default function Navbar() {
   const handleLogout = () => {
     logout();
     setMobileOpen(false);
-    navigate("/");
+    navigate("/welcome");
   };
 
   return (

@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from "react";
  * Generic fetch hook. Pass an async function that returns axios response data.
  * Re-runs whenever `deps` changes.
  *
- * const { data, loading, error, refetch } = useFetch(() => journeyApi.getSummary(), []);
+ * const { data, loading, error, refetch } = useFetch(() => libraryApi.getStats(), []);
  */
 export function useFetch(fetcher, deps = []) {
   const [data, setData] = useState(null);

@@ -89,33 +89,52 @@ export default function SignIn() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#F7F8FA] px-4">
-      <div className="w-full max-w-md">
-        {/* Logo */}
-        <div className="mb-8 text-center">
-          <Link to="/" className="inline-flex items-center gap-2">
-            <span className="flex h-10 w-10 items-center justify-center rounded-full bg-indigo-700 text-base font-bold text-white">
-              GS
-            </span>
-            <span className="text-xl font-bold text-slate-900">GyanSetu</span>
+    <div className="relative min-h-screen overflow-hidden bg-[#f4f6f3]">
+      <div aria-hidden="true" className="pointer-events-none absolute -right-32 -top-32 h-96 w-96 rounded-full bg-[#dce9df] blur-3xl lg:hidden" />
+      <div className="relative mx-auto grid min-h-screen max-w-7xl grid-cols-1 lg:grid-cols-2">
+        <aside className="relative hidden flex-col overflow-hidden bg-[#17362d] px-12 py-10 text-white lg:flex xl:px-16">
+          <div aria-hidden="true" className="absolute -right-32 top-20 h-96 w-96 rounded-full border border-white/10" />
+          <div aria-hidden="true" className="absolute -right-16 top-36 h-64 w-64 rounded-full border border-white/10" />
+          <Link to="/welcome" className="relative inline-flex w-fit items-center gap-3">
+            <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#e6a85a] text-sm font-bold text-[#17362d]">GS</span>
+            <span className="text-lg font-semibold tracking-tight">GyanSetu</span>
           </Link>
-          <h1 className="mt-6 text-2xl font-extrabold text-slate-900">
-            {flow === "signin"
-              ? "Welcome back"
-              : flow === "forgot"
-                ? "Reset your password"
-                : "Choose a new password"}
-          </h1>
-          <p className="mt-1 text-sm text-slate-500">
-            {flow === "signin"
-              ? "Sign in to continue your journey"
-              : flow === "forgot"
-                ? "We’ll email you a code to verify your account"
-                : `Enter the reset code sent to ${form.email}`}
-          </p>
-        </div>
+          <div className="relative my-auto max-w-lg py-16">
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#e6a85a]">A space for reflection</p>
+            <h2 className="mt-6 text-4xl font-semibold leading-tight tracking-tight xl:text-5xl">
+              Timeless wisdom for the questions you carry.
+            </h2>
+            <p className="mt-6 max-w-md text-base leading-7 text-white/65">
+              Explore meaningful teachings, ask what matters, and find a little more clarity in your everyday life.
+            </p>
+          </div>
+          <p className="relative text-xs text-white/45">Thoughtful guidance · Grounded in scripture</p>
+        </aside>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
+        <main className="flex min-h-screen items-center justify-center px-4 py-8 sm:px-8">
+          <div className="w-full max-w-md">
+            <div className="mb-7 text-center">
+              <Link to="/welcome" className="mb-5 inline-flex items-center gap-2 lg:hidden">
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#17362d] text-sm font-bold text-white">GS</span>
+                <span className="text-lg font-semibold text-slate-900">GyanSetu</span>
+              </Link>
+              <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+                {flow === "signin"
+                  ? "Welcome back"
+                  : flow === "forgot"
+                    ? "Reset your password"
+                    : "Choose a new password"}
+              </h1>
+              <p className="mt-2 text-sm leading-6 text-slate-500">
+                {flow === "signin"
+                  ? "Sign in to continue your journey"
+                  : flow === "forgot"
+                    ? "We’ll email you a code to verify your account"
+                    : `Enter the reset code sent to ${form.email}`}
+              </p>
+            </div>
+
+            <div className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-[0_20px_60px_rgba(23,54,45,0.08)] sm:p-8">
           {error && (
             <div className="mb-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-600">
               {error}
@@ -136,10 +155,11 @@ export default function SignIn() {
                 <input
                   type="email"
                   required
+                  autoComplete="email"
                   value={form.email}
                   onChange={(e) => setForm({ ...form, email: e.target.value })}
                   placeholder="you@example.com"
-                  className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm text-slate-700 outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100"
+                  className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm text-slate-700 outline-none placeholder:text-slate-400 focus:border-[#6b927f] focus:ring-2 focus:ring-[#6b927f]/15"
                 />
               </div>
 
@@ -150,10 +170,11 @@ export default function SignIn() {
                 <input
                   type="password"
                   required
+                  autoComplete="current-password"
                   value={form.password}
                   onChange={(e) => setForm({ ...form, password: e.target.value })}
                   placeholder="••••••••"
-                  className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm text-slate-700 outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100"
+                  className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm text-slate-700 outline-none placeholder:text-slate-400 focus:border-[#6b927f] focus:ring-2 focus:ring-[#6b927f]/15"
                 />
               </div>
 
@@ -165,7 +186,7 @@ export default function SignIn() {
                     setError("");
                     setSuccess("");
                   }}
-                  className="text-sm font-medium text-indigo-700 hover:underline"
+                  className="text-sm font-medium text-emerald-800 hover:underline"
                 >
                   Forgot password?
                 </button>
@@ -174,7 +195,7 @@ export default function SignIn() {
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full rounded-xl bg-indigo-900 py-3 text-sm font-semibold text-white hover:bg-indigo-800 disabled:opacity-60"
+                className="w-full rounded-xl bg-[#17362d] py-3 text-sm font-semibold text-white transition hover:bg-[#20483c] disabled:opacity-60"
               >
                 {loading ? "Signing in…" : "Sign In"}
               </button>
@@ -190,16 +211,17 @@ export default function SignIn() {
                 <input
                   type="email"
                   required
+                  autoComplete="email"
                   value={form.email}
                   onChange={(e) => setForm({ ...form, email: e.target.value })}
                   placeholder="you@example.com"
-                  className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm text-slate-700 outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100"
+                  className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm text-slate-700 outline-none placeholder:text-slate-400 focus:border-[#6b927f] focus:ring-2 focus:ring-[#6b927f]/15"
                 />
               </div>
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full rounded-xl bg-indigo-900 py-3 text-sm font-semibold text-white hover:bg-indigo-800 disabled:opacity-60"
+                className="w-full rounded-xl bg-[#17362d] py-3 text-sm font-semibold text-white transition hover:bg-[#20483c] disabled:opacity-60"
               >
                 {loading ? "Sending code…" : "Send Reset Code"}
               </button>
@@ -234,7 +256,7 @@ export default function SignIn() {
                     })
                   }
                   placeholder="6-digit code"
-                  className="w-full rounded-xl border border-slate-200 px-4 py-3 text-center text-lg font-semibold tracking-widest text-slate-700 outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100"
+                  className="w-full rounded-xl border border-slate-200 px-4 py-3 text-center text-lg font-semibold tracking-[0.35em] text-slate-700 outline-none placeholder:text-slate-400 focus:border-[#6b927f] focus:ring-2 focus:ring-[#6b927f]/15"
                 />
               </div>
               <div>
@@ -252,7 +274,7 @@ export default function SignIn() {
                     setResetForm({ ...resetForm, newPassword: e.target.value })
                   }
                   placeholder="At least 6 characters"
-                  className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm text-slate-700 outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100"
+                  className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm text-slate-700 outline-none placeholder:text-slate-400 focus:border-[#6b927f] focus:ring-2 focus:ring-[#6b927f]/15"
                 />
               </div>
               <div>
@@ -273,13 +295,13 @@ export default function SignIn() {
                     })
                   }
                   placeholder="Enter your new password again"
-                  className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm text-slate-700 outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100"
+                  className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm text-slate-700 outline-none placeholder:text-slate-400 focus:border-[#6b927f] focus:ring-2 focus:ring-[#6b927f]/15"
                 />
               </div>
               <button
                 type="submit"
                 disabled={loading || resetForm.otp.length !== 6}
-                className="w-full rounded-xl bg-indigo-900 py-3 text-sm font-semibold text-white hover:bg-indigo-800 disabled:opacity-60"
+                className="w-full rounded-xl bg-[#17362d] py-3 text-sm font-semibold text-white transition hover:bg-[#20483c] disabled:opacity-60"
               >
                 {loading ? "Updating password…" : "Reset Password"}
               </button>
@@ -303,13 +325,15 @@ export default function SignIn() {
               Don&apos;t have an account?{" "}
               <Link
                 to="/sign-up"
-                className="font-medium text-indigo-700 hover:underline"
+                className="font-medium text-emerald-800 hover:underline"
               >
                 Sign Up
               </Link>
             </p>
           )}
-        </div>
+            </div>
+          </div>
+        </main>
       </div>
     </div>
   );

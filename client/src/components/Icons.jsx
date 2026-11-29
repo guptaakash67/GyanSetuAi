@@ -102,3 +102,30 @@ export const PanelLeftCloseIcon = (props) => (
     <path d="M16 15l-3-3 3-3" strokeLinecap="round" strokeLinejoin="round" />
   </svg>
 );
+
+export const SettingsIcon = (props) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" {...props}>
+    <circle cx="12" cy="12" r="3" />
+    <path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" strokeLinecap="round" />
+  </svg>
+);
+
+export const LogOutIcon = (props) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" {...props}>
+    <path d="M10 17l5-5-5-5M15 12H3" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="M12 3h6a2 2 0 012 2v14a2 2 0 01-2 2h-6" strokeLinecap="round" />
+  </svg>
+);
+
+export const CopyIcon = (props) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" {...props}>
+    <rect x="8" y="8" width="13" height="13" rx="2" />
+    <path d="M16 8V5a2 2 0 00-2-2H5a2 2 0 00-2 2v9a2 2 0 002 2h3" strokeLinecap="round" />
+  </svg>
+);
+
+export const RetryIcon = (props) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" {...props}>
+    <path d="M20 11a8 8 0 00-14.9-4L3 10m0-5v5h5M4 13a8 8 0 0014.9 4L21 14m0 5v-5h-5" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);

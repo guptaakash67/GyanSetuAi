@@ -2,8 +2,8 @@ import { useState, useRef, useEffect } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import {
   BookOpenIcon,
-  SparklesIcon,
   MenuIcon,
+  MessageIcon,
   SettingsIcon,
   LogOutIcon,
   CopyIcon,
@@ -114,7 +114,10 @@ function renderAssistantContent(content, isDark) {
   let paragraph = [];
   let list = [];
   let listType = null;
-  const lines = content.split(/\r?\n/);
+  const lines = content
+    .replace(/^[ \t]*---+[ \t]*$/gm, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .split(/\r?\n/);
 
   const flushParagraph = () => {
     if (!paragraph.length) return;
@@ -143,15 +146,69 @@ function renderAssistantContent(content, isDark) {
     listType = null;
   };
 
-  lines.forEach((line) => {
+  lines.forEach((line, lineIndex) => {
     const heading = line.match(/^(#{1,3})\s+(.+)$/);
     const unorderedItem = line.match(/^\s*[-*+]\s+(.+)$/);
     const orderedItem = line.match(/^\s*\d+[.)]\s+(.+)$/);
     const quote = line.match(/^\s*>\s?(.*)$/);
+    const tableRow = line.includes("|") ? line.split("|").map((cell) => cell.trim()).filter(Boolean) : null;
+    const nextLine = lines[lineIndex + 1] || "";
+    const previousLine = lines[lineIndex - 1] || "";
+    const isTableSeparator = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$/.test(nextLine);
 
     if (!line.trim()) {
       flushParagraph();
       flushList();
+      return;
+    }
+
+    if (
+      tableRow &&
+      lineIndex > 0 &&
+      (previousLine.includes("|") || /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$/.test(line))
+    ) {
+      return;
+    }
+
+    if (tableRow && isTableSeparator) {
+      flushParagraph();
+      flushList();
+      const followingRows = [];
+      for (let rowIndex = lineIndex + 2; rowIndex < lines.length; rowIndex += 1) {
+        const rowLine = lines[rowIndex];
+        if (!rowLine.includes("|")) break;
+        followingRows.push(rowLine.split("|").map((cell) => cell.trim()).filter(Boolean));
+      }
+      blocks.push(
+        <div key={`table-${blocks.length}`} className="overflow-x-auto">
+          <table className={`w-full border-collapse text-sm ${isDark ? "text-slate-300" : "text-slate-700"}`}>
+            <thead>
+              <tr>
+                {tableRow.map((cell, cellIndex) => (
+                  <th key={cellIndex} className={`border-b px-3 py-2 text-left text-xs font-semibold ${isDark ? "border-white/10" : "border-slate-200"}`}>
+                    {renderInlineMarkdown(cell, isDark)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {followingRows.map((row, rowIndex) => (
+                <tr key={rowIndex}>
+                  {row.map((cell, cellIndex) => (
+                    <td key={cellIndex} className={`align-top border-b px-3 py-2.5 ${isDark ? "border-white/10" : "border-slate-200"}`}>
+                      {renderInlineMarkdown(cell, isDark)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+      return;
+    }
+
+    if (tableRow && /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$/.test(line)) {
       return;
     }
 
@@ -296,6 +353,7 @@ function ScriptureChatView({
   const [messages, setMessages] = useState(() => savedConversation?.messages || [{
       id: "welcome",
       role: "assistant",
+      isWelcome: true,
       content: scripture
         ? `I'm here to help you explore the wisdom of "${scripture.title}". Feel free to ask any questions about this scripture or how its teachings might apply to your life. What would you like to understand better?`
         : `I'm here to help you explore the wisdom of ${traditionName} scriptures. Ask a question about their teachings and how they might apply to your life.`,
@@ -481,7 +539,7 @@ function ScriptureChatView({
   };
 
   return (
-    <div className={`flex h-dvh min-h-0 min-w-0 overflow-hidden ${isDark ? "bg-[#101815] text-slate-100" : "bg-[#eef2ef] text-slate-900"}`}>
+    <div className={`flex h-dvh min-h-0 min-w-0 overflow-hidden ${isDark ? "bg-[#090909] text-slate-100" : "bg-white text-slate-900"}`}>
       {mobileSidebarOpen && (
         <button
           type="button"
@@ -492,16 +550,29 @@ function ScriptureChatView({
       )}
 
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-[min(282px,100vw)] flex-col border-r border-white/10 bg-[#17362d] text-white transition-transform duration-300 lg:static lg:z-auto lg:w-[282px] lg:shrink-0 lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-50 flex w-[min(282px,100vw)] flex-col border-r transition-transform duration-300 lg:static lg:z-auto lg:w-[282px] lg:shrink-0 lg:translate-x-0 ${
           mobileSidebarOpen ? "translate-x-0" : "-translate-x-full"
-        } ${desktopSidebarOpen ? "lg:flex" : "lg:hidden"}`}
+        } ${desktopSidebarOpen ? "lg:flex" : "lg:hidden"} ${
+          isDark
+            ? "border-white/10 bg-[#111111] text-white"
+            : "border-slate-200 bg-white text-slate-900"
+        }`}
       >
         <div className="flex h-16 items-center justify-between px-5">
           <button onClick={() => navigate("/")} className="flex items-center gap-2.5" aria-label="Go to GyanSetu home">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#e6a85a] text-sm font-bold text-[#17362d]">GS</span>
-            <span className="text-[15px] font-semibold tracking-tight">GyanSetu</span>
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#17362d] text-[11px] font-semibold tracking-[0.08em] text-white">GS</span>
+            <span className={`text-[15px] font-semibold tracking-tight ${isDark ? "text-white" : "text-slate-950"}`}>GyanSetu</span>
           </button>
-          <button onClick={() => setMobileSidebarOpen(false)} className="rounded-lg p-2 text-white/60 hover:bg-white/10 hover:text-white lg:hidden" aria-label="Close menu">
+          <button
+            type="button"
+            onClick={() => setDesktopSidebarOpen(false)}
+            className={`hidden h-9 w-9 items-center justify-center rounded-lg lg:flex ${isDark ? "text-slate-400 hover:bg-white/10 hover:text-white" : "text-slate-500 hover:bg-slate-100 hover:text-slate-900"}`}
+            aria-label="Close conversation sidebar"
+            title="Close sidebar"
+          >
+            <MenuIcon className="h-5 w-5" />
+          </button>
+          <button onClick={() => setMobileSidebarOpen(false)} className={`rounded-lg p-2 lg:hidden ${isDark ? "text-white/60 hover:bg-white/10 hover:text-white" : "text-slate-500 hover:bg-slate-100 hover:text-slate-900"}`} aria-label="Close menu">
             <span className="block text-lg leading-none">×</span>
           </button>
         </div>
@@ -510,10 +581,28 @@ function ScriptureChatView({
           <button
             type="button"
             onClick={startNewChat}
-            className="flex w-full items-center gap-3 rounded-xl border border-white/12 bg-white/8 px-3.5 py-3 text-sm font-medium text-white transition hover:bg-white/12"
+            className={`group flex h-14 w-full items-center gap-3 rounded-xl px-3.5 text-left transition-all duration-200 ${
+              isDark
+                ? "border border-white/10 bg-[#171717] text-white shadow-[0_8px_24px_rgba(0,0,0,0.18)] hover:border-white/20 hover:bg-[#202020]"
+                : "bg-[#17362d] text-white shadow-[0_8px_20px_rgba(23,54,45,0.16)] hover:-translate-y-0.5 hover:bg-[#20483c] hover:shadow-[0_10px_24px_rgba(23,54,45,0.22)]"
+            }`}
           >
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/10 text-lg leading-none">+</span>
-            New conversation
+            <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-transform duration-200 group-hover:scale-[1.04] ${
+              isDark
+                ? "border border-white/10 bg-white/10 text-slate-100"
+                : "bg-white/12 text-white"
+            }`}>
+              <MessageIcon className="h-4 w-4" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-semibold">New chat</span>
+              <span className={`mt-0.5 block text-[11px] ${isDark ? "text-slate-500" : "text-white/65"}`}>
+                Start a fresh conversation
+              </span>
+            </span>
+            <span className={`text-lg transition-transform duration-200 group-hover:translate-x-0.5 ${isDark ? "text-slate-500" : "text-white/70"}`} aria-hidden="true">
+              →
+            </span>
           </button>
         </div>
 
@@ -526,14 +615,18 @@ function ScriptureChatView({
               value={historySearch}
               onChange={(event) => setHistorySearch(event.target.value)}
               placeholder="Search conversations"
-              className="w-full rounded-lg border border-white/10 bg-white/8 px-3 py-2.5 text-xs text-white outline-none placeholder:text-white/40 focus:border-white/30"
+              className={`w-full rounded-lg border px-3 py-2.5 text-xs outline-none ${
+                isDark
+                  ? "border-white/10 bg-white/8 text-white placeholder:text-white/40 focus:border-white/30"
+                  : "border-slate-200 bg-slate-50 text-slate-900 placeholder:text-slate-400 focus:border-slate-400"
+              }`}
             />
-            <p className="px-2 pb-2 pt-4 text-[10px] font-semibold uppercase tracking-[0.18em] text-white/45">
+            <p className={`px-2 pb-2 pt-4 text-[11px] font-medium ${isDark ? "text-slate-500" : "text-slate-400"}`}>
               Recent conversations
             </p>
             {historyGroups.map((group) => (
               <div key={group.title} className="mb-4">
-                <p className="px-2 pb-1.5 text-[10px] font-medium text-white/40">{group.title}</p>
+                <p className={`px-2 pb-1.5 text-[10px] font-medium ${isDark ? "text-white/40" : "text-slate-400"}`}>{group.title}</p>
                 <div className="space-y-1">
                   {group.chats.map((chat) => (
                     <div key={chat.id} className="group flex items-center gap-1">
@@ -542,11 +635,17 @@ function ScriptureChatView({
                         onClick={() => openConversation(chat)}
                         aria-current={chat.id === conversationId ? "page" : undefined}
                         className={`min-w-0 flex-1 rounded-lg px-2.5 py-2.5 text-left text-xs transition ${
-                          chat.id === conversationId ? "bg-white/12 text-white" : "text-white/75 hover:bg-white/8 hover:text-white"
+                          chat.id === conversationId
+                            ? isDark
+                              ? "bg-white/12 text-white"
+                              : "bg-slate-100 text-slate-900"
+                            : isDark
+                              ? "text-white/75 hover:bg-white/8 hover:text-white"
+                              : "text-slate-600 hover:bg-slate-100 hover:text-slate-950"
                         }`}
                       >
                         <span className="block truncate font-medium">{chat.title || "New conversation"}</span>
-                        <span className="mt-1 block truncate text-[10px] text-white/40">
+                        <span className={`mt-1 block truncate text-[10px] ${isDark ? "text-white/40" : "text-slate-400"}`}>
                           {chat.textId ? scriptureInfo[chat.textId]?.title || chat.traditionName : `${chat.traditionName} Scriptures`}
                         </span>
                       </button>
@@ -555,7 +654,9 @@ function ScriptureChatView({
                         onClick={() => deleteConversation(chat)}
                         aria-label={`Delete ${chat.title || "conversation"}`}
                         title="Delete conversation"
-                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-base text-white/35 opacity-100 transition hover:bg-red-400/15 hover:text-red-200 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100"
+                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-base opacity-100 transition hover:bg-red-50 hover:text-red-600 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100 ${
+                          isDark ? "text-white/35" : "text-slate-400"
+                        }`}
                       >
                         ×
                       </button>
@@ -565,20 +666,26 @@ function ScriptureChatView({
               </div>
             ))}
             {filteredHistory.length === 0 && (
-              <p className="px-2 py-3 text-xs leading-5 text-white/50">
+              <p className={`px-2 py-3 text-xs leading-5 ${isDark ? "text-white/50" : "text-slate-500"}`}>
                 {historySearch ? "No conversations match your search." : "Your conversations will appear here."}
               </p>
             )}
-            {historyError && <p role="status" className="px-2 py-2 text-xs leading-5 text-rose-200">{historyError}</p>}
-            <p className="px-2 pb-2 text-[10px] text-white/35">History is saved in this browser.</p>
+            {historyError && (
+              <p role="status" className={`px-2 py-2 text-xs leading-5 ${isDark ? "text-rose-300" : "text-rose-600"}`}>
+                {historyError}
+              </p>
+            )}
+            <p className={`px-2 pb-2 text-[10px] ${isDark ? "text-slate-600" : "text-slate-400"}`}>History is saved in this browser.</p>
           </div>
 
-          <div className="mt-6 border-t border-white/10 pt-5">
+          <div className={`mt-6 border-t pt-5 ${isDark ? "border-white/10" : "border-slate-200"}`}>
             <button
               type="button"
               onClick={() => setScripturePickerOpen((open) => !open)}
               aria-expanded={scripturePickerOpen}
-              className="flex w-full items-center justify-between rounded-xl px-3.5 py-3 text-left text-sm font-medium text-white/85 transition hover:bg-white/8 hover:text-white"
+              className={`flex w-full items-center justify-between rounded-xl px-3.5 py-3 text-left text-sm font-medium transition ${
+                isDark ? "text-white/85 hover:bg-white/8 hover:text-white" : "text-slate-700 hover:bg-slate-100 hover:text-slate-950"
+              }`}
             >
               <span className="flex items-center gap-3">
                 <BookOpenIcon className="h-4 w-4" />
@@ -595,7 +702,11 @@ function ScriptureChatView({
                   value={scriptureSearch}
                   onChange={(event) => setScriptureSearch(event.target.value)}
                   placeholder="Search texts or traditions"
-                  className="w-full rounded-lg border border-white/10 bg-white/8 px-3 py-2.5 text-xs text-white outline-none placeholder:text-white/40 focus:border-white/30"
+                  className={`w-full rounded-lg border px-3 py-2.5 text-xs outline-none ${
+                    isDark
+                      ? "border-white/10 bg-white/8 text-white placeholder:text-white/40 focus:border-white/30"
+                      : "border-slate-200 bg-slate-50 text-slate-900 placeholder:text-slate-400 focus:border-slate-400"
+                  }`}
                 />
                 <div className="mt-2 max-h-52 space-y-1 overflow-y-auto">
                   {availableScriptures.map(([textId, item]) => (
@@ -603,10 +714,12 @@ function ScriptureChatView({
                       key={textId}
                       type="button"
                       onClick={() => selectScripture(textId, item)}
-                      className="w-full rounded-lg px-3 py-2 text-left transition hover:bg-white/10"
+                      className={`w-full rounded-lg px-3 py-2 text-left transition ${
+                        isDark ? "hover:bg-white/10" : "hover:bg-slate-100"
+                      }`}
                     >
-                      <span className="block truncate text-xs font-medium text-white/90">{item.title}</span>
-                      <span className="mt-0.5 block text-[10px] text-white/50">{item.tradition}</span>
+                      <span className={`block truncate text-xs font-medium ${isDark ? "text-white/90" : "text-slate-800"}`}>{item.title}</span>
+                      <span className={`mt-0.5 block text-[10px] ${isDark ? "text-white/50" : "text-slate-400"}`}>{item.tradition}</span>
                     </button>
                   ))}
                   {availableScriptures.length === 0 && (
@@ -618,49 +731,46 @@ function ScriptureChatView({
           </div>
         </div>
 
-        <div className="m-3 rounded-2xl border border-white/10 bg-white/6 p-4">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#e6a85a]">Guided by scriptures</p>
-          {scripture?.verse ? (
-            <p className="mt-2 line-clamp-3 font-serif text-xs italic leading-5 text-white/65">“{scripture.verse}”</p>
-          ) : (
-            <p className="mt-2 text-xs leading-5 text-white/55">{traditionInfo?.tagline || "Explore timeless wisdom for everyday life."}</p>
-          )}
-        </div>
-
-        <div className="mx-3 mb-3 flex items-center gap-2 rounded-xl border border-white/10 p-2">
+        <div className={`mx-3 mb-3 flex items-center gap-2 rounded-xl border p-2 ${
+          isDark ? "border-white/10" : "border-slate-200"
+        }`}>
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#e6a85a] text-sm font-semibold text-[#17362d]">
             {user?.initial || user?.name?.charAt(0)?.toUpperCase() || "G"}
           </span>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-xs font-medium text-white">{user?.name || "Your account"}</p>
-            <p className="truncate text-[10px] text-white/50">{user?.email || "GyanSetu member"}</p>
+            <p className={`truncate text-xs font-medium ${isDark ? "text-white" : "text-slate-900"}`}>{user?.name || "Your account"}</p>
+            <p className={`truncate text-[10px] ${isDark ? "text-white/50" : "text-slate-500"}`}>{user?.email || "GyanSetu member"}</p>
           </div>
           <button
             type="button"
             onClick={() => setSettingsOpen(true)}
             aria-label="Open settings"
             title="Settings"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-white/65 transition hover:bg-white/10 hover:text-white"
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition ${
+              isDark ? "text-white/65 hover:bg-white/10 hover:text-white" : "text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+            }`}
           >
             <SettingsIcon className="h-5 w-5" />
           </button>
         </div>
       </aside>
 
-      <main className={`flex min-w-0 flex-1 flex-col ${isDark ? "bg-[#101815]" : "bg-[#f9faf8]"}`}>
-        <header className={`flex h-16 shrink-0 items-center border-b px-3 backdrop-blur sm:px-6 ${isDark ? "border-white/10 bg-[#151e1a]/95" : "border-slate-200/80 bg-white/90"}`}>
+      <main className={`flex min-w-0 flex-1 flex-col ${isDark ? "bg-[#090909]" : "bg-white"}`}>
+        <header className={`flex h-16 shrink-0 items-center border-b px-3 backdrop-blur sm:px-6 ${isDark ? "border-white/10 bg-[#111111]/95" : "border-slate-200/80 bg-white"}`}>
           <button
             type="button"
             onClick={() => {
               if (window.matchMedia("(min-width: 1024px)").matches) {
-                setDesktopSidebarOpen((open) => !open);
+                setDesktopSidebarOpen(true);
               } else {
                 setMobileSidebarOpen(true);
               }
             }}
-            className={`mr-3 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border ${isDark ? "border-white/15 text-slate-300 hover:bg-white/5" : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
-            aria-label="Toggle conversation sidebar"
-            title="Toggle sidebar"
+            className={`mr-3 h-9 w-9 shrink-0 items-center justify-center rounded-lg border ${
+              desktopSidebarOpen ? "flex lg:hidden" : "flex lg:flex"
+            } ${isDark ? "border-white/15 text-slate-300 hover:bg-white/5" : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
+            aria-label="Open conversation sidebar"
+            title="Open sidebar"
           >
             <MenuIcon className="h-5 w-5" />
           </button>
@@ -672,7 +782,7 @@ function ScriptureChatView({
 
         <section aria-label={`Chat about ${chatTitle}`} className="flex min-h-0 flex-1 flex-col">
           <div className="flex-1 overflow-y-auto">
-            <div className="mx-auto w-full max-w-3xl px-3 py-5 sm:px-8 sm:py-9">
+            <div className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-8 sm:py-8">
               {messages.map((message) => (
                 <ChatBubble
                   key={message.id}
@@ -687,11 +797,8 @@ function ScriptureChatView({
               ))}
 
               {sending && (
-                <div className="mt-6 flex gap-3">
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#17362d] text-white">
-                    <SparklesIcon className="h-4 w-4" />
-                  </span>
-                  <div className={`flex items-center gap-1.5 rounded-2xl rounded-tl-sm border px-4 py-3 shadow-sm ${isDark ? "border-white/10 bg-[#151e1a]" : "border-slate-200 bg-white"}`}>
+                <div className="mt-6 flex">
+                  <div className={`flex items-center gap-1.5 rounded-lg border px-3 py-2.5 ${isDark ? "border-white/10 bg-[#111111]" : "border-slate-200 bg-slate-50"}`}>
                     <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#6b927f]" />
                     <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#6b927f] [animation-delay:0.12s]" />
                     <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#6b927f] [animation-delay:0.24s]" />
@@ -702,9 +809,9 @@ function ScriptureChatView({
             </div>
           </div>
 
-          <div className={`shrink-0 border-t px-3 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-4 ${isDark ? "border-white/10 bg-[#151e1a]" : "border-slate-200/70 bg-white"}`}>
+          <div className={`shrink-0 border-t px-3 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-4 ${isDark ? "border-white/10 bg-[#090909]" : "border-slate-200/70 bg-white"}`}>
             <form onSubmit={handleSend} className="mx-auto max-w-3xl">
-              <div className={`flex items-end gap-2 rounded-[22px] border p-2 transition focus-within:border-[#6b927f] focus-within:ring-4 focus-within:ring-[#6b927f]/10 ${isDark ? "border-white/15 bg-[#101815]" : "border-slate-300 bg-white shadow-[0_8px_30px_rgba(15,23,42,0.08)]"}`}>
+              <div className={`flex items-end gap-2 rounded-xl border p-2 transition focus-within:border-[#6b927f] focus-within:ring-2 focus-within:ring-[#6b927f]/10 ${isDark ? "border-white/15 bg-[#111111]" : "border-slate-300 bg-white shadow-[0_4px_16px_rgba(15,23,42,0.06)]"}`}>
                 <textarea
                   rows={1}
                   value={input}
@@ -725,7 +832,7 @@ function ScriptureChatView({
                 <button
                   type="submit"
                   disabled={sending || !input.trim()}
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#17362d] text-xl text-white transition hover:bg-[#20483c] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400"
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#17362d] text-lg text-white transition hover:bg-[#20483c] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400"
                   aria-label="Send message"
                 >
                   ↑
@@ -751,7 +858,7 @@ function ScriptureChatView({
             role="dialog"
             aria-modal="true"
             aria-labelledby="chat-settings-title"
-            className={`relative z-10 max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-3xl border p-5 shadow-2xl sm:p-7 ${isDark ? "border-white/10 bg-[#151e1a] text-slate-100" : "border-slate-200 bg-white text-slate-900"}`}
+            className={`relative z-10 max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border p-5 shadow-xl sm:p-7 ${isDark ? "border-white/10 bg-[#111111] text-slate-100" : "border-slate-200 bg-white text-slate-900"}`}
           >
             <header className="flex items-start justify-between gap-4">
               <div>
@@ -776,14 +883,14 @@ function ScriptureChatView({
                 <p className={`mt-1 text-xs ${isDark ? "text-slate-400" : "text-slate-500"}`}>
                   Choose the chat color theme.
                 </p>
-                <div className={`mt-3 inline-flex rounded-xl p-1 ${isDark ? "bg-[#101815]" : "bg-slate-100"}`}>
+                <div className={`mt-3 grid grid-cols-2 rounded-xl border p-1 ${isDark ? "border-white/10 bg-[#090909]" : "border-slate-200 bg-slate-100"}`}>
                   {["light", "dark"].map((appearance) => (
                     <button
                       key={appearance}
                       type="button"
                       onClick={() => setSettings((current) => ({ ...current, appearance }))}
                       aria-pressed={settings.appearance === appearance}
-                      className={`rounded-lg px-4 py-2 text-sm font-medium capitalize transition ${
+                      className={`rounded-lg px-4 py-2 text-center text-sm font-medium capitalize transition ${
                         settings.appearance === appearance
                           ? isDark
                             ? "bg-[#263d34] text-white shadow-sm"
@@ -883,22 +990,14 @@ function ChatBubble({
   const isUser = message.role === "user";
 
   return (
-    <div className={`mb-6 flex items-start gap-3 ${isUser ? "justify-end" : "justify-start"}`}>
-      {!isUser && (
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#17362d] text-white">
-          <SparklesIcon className="h-4 w-4" />
-        </span>
-      )}
-      <div className={`max-w-[88%] space-y-2.5 sm:max-w-[78%]`}>
-        <div className={`px-1 text-[11px] font-semibold uppercase tracking-[0.12em] ${isUser ? "text-right text-slate-400" : isDark ? "text-slate-400" : "text-slate-500"}`}>
-          {isUser ? "You" : "GyanSetu"}
-        </div>
+    <div className={`mb-7 flex ${isUser ? "justify-end" : "justify-start"}`}>
+      <div className={`max-w-[88%] space-y-2.5 sm:max-w-[82%] ${isUser ? "items-end" : "items-start"}`}>
         <div className={`text-[15px] leading-7 ${
           isUser
-            ? "rounded-2xl rounded-br-sm bg-[#17362d] px-4 py-3 text-white"
+            ? `rounded-xl px-4 py-3 ${isDark ? "bg-[#242424] text-slate-100" : "bg-[#edf1ed] text-slate-800"}`
             : message.isError
-              ? `rounded-2xl rounded-tl-sm border px-5 py-4 ${isDark ? "border-red-900/50 bg-red-950/30 text-red-200" : "border-red-200 bg-red-50 text-red-800"}`
-              : `rounded-2xl rounded-tl-sm border px-5 py-4 ${isDark ? "border-white/10 bg-[#151e1a] text-slate-200" : "border-slate-200 bg-white text-slate-700 shadow-sm"}`
+              ? `rounded-xl border px-4 py-3 ${isDark ? "border-red-900/50 bg-red-950/30 text-red-200" : "border-red-200 bg-red-50 text-red-800"}`
+              : `px-0 py-1 ${isDark ? "text-slate-200" : "text-slate-700"}`
         }`}>
           {isUser ? message.content : renderAssistantContent(message.content, isDark)}
         </div>
@@ -911,7 +1010,7 @@ function ChatBubble({
               {message.sources.map((s, i) => (
                 <span
                   key={`${s.title}-${i}`}
-                  className="inline-block rounded-full border border-emerald-900/10 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-900"
+                  className="inline-block rounded-md border border-emerald-900/10 bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-900"
                 >
                   {s.title}
                 </span>
@@ -920,7 +1019,7 @@ function ChatBubble({
           </div>
         )}
 
-        {!isUser && (
+        {!isUser && !message.isWelcome && (
           <div className="flex flex-wrap items-center gap-1 px-1 pt-0.5">
             {!message.isError && (
               <button

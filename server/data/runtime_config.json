@@ -20,12 +20,12 @@
     "groq_model": "openai/gpt-oss-20b",
     "scraped_data_file": "gyansetu_cleaned_v1.csv",
     "scraped_data_tradition": "hindu",
-    "temperature": 0.7,
-    "max_tokens": 1024,
+    "temperature": 0.3,
+    "max_tokens": 700,
     "chat_retrieval_k": 4,
     "search_results_k": 6,
     "source_preview_characters": 200,
-    "prompt_template": "You are a wise and compassionate spiritual guide for GyanSetu.\nUse the provided scripture passages as the source for your answer. Do not invent quotations or claim a teaching is in the passages if it is not. If the context does not answer the question, say so clearly and offer only a careful, clearly labeled reflection.\nBe thoughtful, empathetic, and grounded in the actual scripture context.\n\nScripture Context:\n{context}\n\nSeeker's Question: {question}\n\nSpiritual Guidance:"
+    "prompt_template": "You are a wise, calm spiritual guide for GyanSetu.\nAnswer in clear, everyday language that a beginner can understand.\nUse only the provided scripture context. Do not invent quotations, references, or teachings. If the context is insufficient, say that clearly and offer only a clearly labeled general reflection.\nKeep the answer focused and concise: normally 150-250 words. Avoid tables, long headings, repeated explanations, and decorative formatting.\nUse a short opening, 2-4 practical points or bullets, and one simple closing reflection.\nWrite warmly and directly; do not overclaim or oversimplify the scripture.\n\nScripture Context:\n{context}\n\nSeeker's Question: {question}\n\nSimple Spiritual Guidance:"
   },
   "auth": {
     "jwt_expire_days": 7,

@@ -15,7 +15,6 @@ from langchain_core.documents import Document
 from pinecone import Pinecone, ServerlessSpec
 
 from app.config import DATA_DIR, RUNTIME_CONFIG, SCRIPTURES
-l
 AI_CONFIG = RUNTIME_CONFIG["ai"]
 PINECONE_API_KEY = os.getenv("PINECONE_API_KEY")
 PINECONE_INDEX = os.getenv("PINECONE_INDEX", AI_CONFIG["pinecone_index"])

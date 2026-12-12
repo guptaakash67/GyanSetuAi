@@ -191,11 +191,11 @@ def chat_with_scripture(
         raise HTTPException(status_code=400, detail="Message cannot be empty")
 
     try:
-        # Use tradition from scripture_id prefix if available
         tradition = body.tradition
         result = ask_wisdom(
             question=body.message,
-            tradition=tradition
+            tradition=tradition,
+            scripture_id=scripture_id,
         )
         _persist_chat_and_insight(
             db=db,

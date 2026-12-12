@@ -81,15 +81,25 @@ def format_docs(docs):
     return "\n\n".join(doc.page_content for doc in docs)
 
 
-def ask_wisdom(question: str, tradition: str = None):
+def ask_wisdom(
+    question: str,
+    tradition: str = None,
+    scripture_id: str = None,
+):
     from langchain_core.output_parsers import StrOutputParser
     from langchain_core.prompts import PromptTemplate
+
+    filters = {}
+    if tradition:
+        filters["tradition"] = tradition
+    if scripture_id:
+        filters["id"] = scripture_id
 
     retriever = get_vector_store().as_retriever(
         search_type="similarity",
         search_kwargs={
             "k": AI_CONFIG["chat_retrieval_k"],
-            **({"filter": {"tradition": tradition}} if tradition else {})
+            **({"filter": filters} if filters else {})
         },
     )
     docs = retriever.invoke(question)

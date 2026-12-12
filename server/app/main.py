@@ -2,10 +2,12 @@ from contextlib import asynccontextmanager
 import logging
 import os
 from collections.abc import AsyncIterator
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.docs import get_swagger_ui_html
+from fastapi.staticfiles import StaticFiles
 
 from app.config import LIBRARY_DATA, RUNTIME_CONFIG
 from app.core.database import init_db
@@ -47,6 +49,11 @@ app = FastAPI(
 app.include_router(auth_router)
 app.include_router(chat_router)
 app.include_router(journey_router)
+app.mount(
+    "/static",
+    StaticFiles(directory=Path(__file__).parent / "static"),
+    name="static",
+)
 OPENAPI_URL = app.openapi_url
 
 
@@ -55,6 +62,7 @@ def root():
     return get_swagger_ui_html(
         openapi_url=OPENAPI_URL,
         title=f"{APP_CONFIG['name']} - API Explorer",
+        swagger_css_url="/static/swagger.css",
     )
 
 
